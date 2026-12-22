@@ -1,0 +1,347 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ULTRON | Neural Intelligence</title>
+
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#030201;color:#ff9b42;font-family:Arial,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#hud{position:fixed;inset:0;pointer-events:none;padding:24px;display:flex;flex-direction:column;justify-content:space-between}
+.top{display:flex;justify-content:space-between;align-items:center}
+.logo{font-size:20px;letter-spacing:8px;color:#ff6a26;text-shadow:0 0 18px #ff3100}
+.sub{font-size:9px;letter-spacing:3px;color:#87502b;margin-top:7px}
+.status{font-size:10px;letter-spacing:2px;color:#d47736}
+.bottom{text-align:center}
+button{pointer-events:auto;background:#0b0503;border:1px solid #7e3518;color:#ff9a45;padding:15px 25px;border-radius:3px;letter-spacing:3px;font-size:10px}
+.info{font-size:9px;letter-spacing:2px;color:#774329;margin-top:15px;line-height:2}
+#cam{position:fixed;width:1px;height:1px;opacity:0}
+#shade{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 35%,rgba(0,0,0,.6) 100%)}
+</style>
+</head>
+
+<body>
+<canvas id="scene"></canvas>
+<div id="shade"></div>
+<video id="cam" autoplay playsinline muted></video>
+
+<div id="hud">
+ <div class="top">
+  <div>
+   <div class="logo">ULTRON</div>
+   <div class="sub">AUTONOMOUS INTELLIGENCE</div>
+  </div>
+  <div class="status" id="status">NEURAL CORE ACTIVE</div>
+ </div>
+ <div class="bottom">
+  <button id="activate">INITIALIZE GESTURE CONTROL</button>
+  <div class="info">NEURAL STRUCTURE ONLINE<br>MOVE HANDS TO MANIPULATE CORE</div>
+ </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+const renderer=new THREE.WebGLRenderer({
+ canvas:document.querySelector("#scene"),
+ antialias:true,alpha:false
+});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.setClearColor(0x030201);
+
+const scene=new THREE.Scene();
+scene.fog=new THREE.FogExp2(0x030201,.022);
+
+const camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,.1,100);
+camera.position.z=15;
+
+const core=new THREE.Group();
+scene.add(core);
+
+const clock=new THREE.Clock();
+const rand=(a,b)=>a+Math.random()*(b-a);
+
+// Volumetric neural particle shell
+function makeCloud(count,radius,spread,mode){
+ const pos=new Float32Array(count*3);
+ const sizes=new Float32Array(count);
+ const colors=new Float32Array(count*3);
+
+ for(let i=0;i<count;i++){
+  let u=Math.random()*Math.PI*2;
+  let v=Math.acos(rand(-1,1));
+  let r=radius+rand(-spread,spread);
+
+  let x=Math.sin(v)*Math.cos(u)*r;
+  let y=Math.cos(v)*r;
+  let z=Math.sin(v)*Math.sin(u)*r;
+
+  // Organic irregularity
+  x+=Math.sin(y*2.4+z)*.18;
+  y+=Math.sin(x*2.2)*.14;
+  z+=Math.cos(y*3+x)*.18;
+
+  if(mode===1){
+   const twist=y*.85;
+   const nx=x*Math.cos(twist)-z*Math.sin(twist);
+   const nz=x*Math.sin(twist)+z*Math.cos(twist);
+   x=nx;y*=1.18;z=nz;
+  }
+
+  pos[i*3]=x;
+  pos[i*3+1]=y;
+  pos[i*3+2]=z;
+
+  sizes[i]=rand(.4,1.7);
+
+  const red=rand(.7,1);
+  colors[i*3]=red;
+  colors[i*3+1]=rand(.18,.48);
+  colors[i*3+2]=rand(.015,.09);
+ }
+
+ const geo=new THREE.BufferGeometry();
+ geo.setAttribute("position",new THREE.BufferAttribute(pos,3));
+ geo.setAttribute("color",new THREE.BufferAttribute(colors,3));
+ geo.setAttribute("size",new THREE.BufferAttribute(sizes,1));
+
+ const mat=new THREE.ShaderMaterial({
+  transparent:true,
+  depthWrite:false,
+  blending:THREE.AdditiveBlending,
+  vertexColors:true,
+  uniforms:{time:{value:0}},
+  vertexShader:`
+   attribute float size;
+   uniform float time;
+   varying vec3 vColor;
+   varying float vAlpha;
+   void main(){
+    vec3 p=position;
+    float wave=sin(p.y*2.2+time)*.04;
+    p+=normalize(p)*wave;
+    vec4 mv=modelViewMatrix*vec4(p,1.0);
+    gl_PointSize=size*(90.0/-mv.z);
+    gl_Position=projectionMatrix*mv;
+    vColor=color;
+    vAlpha=.5+.5*sin(time*2.0+p.y*3.0);
+   }`,
+  fragmentShader:`
+   varying vec3 vColor;
+   varying float vAlpha;
+   void main(){
+    vec2 p=gl_PointCoord-.5;
+    float d=length(p);
+    if(d>.5)discard;
+    float glow=exp(-d*12.0);
+    float core=exp(-d*35.0);
+    gl_FragColor=vec4(vColor*(glow+core),glow*vAlpha);
+   }`
+ });
+
+ return new THREE.Points(geo,mat);
+}
+
+const cloud1=makeCloud(28000,3.5,.8,0);
+const cloud2=makeCloud(18000,2.6,.5,1);
+const cloud3=makeCloud(10000,4.4,.35,1);
+
+core.add(cloud1,cloud2,cloud3);
+
+// Twisting filament network
+function makeFilaments(){
+ const group=new THREE.Group();
+
+ for(let i=0;i<160;i++){
+  const pts=[];
+  const angle=Math.random()*Math.PI*2;
+  const height=rand(-3.7,3.7);
+  const turns=rand(1.2,3.8);
+  const radius=rand(1.5,4.1);
+
+  for(let j=0;j<130;j++){
+   const t=j/129;
+   const a=angle+t*turns*Math.PI*2;
+   const r=radius*(.4+.6*Math.sin(t*Math.PI));
+   pts.push(new THREE.Vector3(
+    Math.cos(a)*r,
+    height*(t-.5)+Math.sin(a*2)*.25,
+    Math.sin(a)*r
+   ));
+  }
+
+  const geo=new THREE.BufferGeometry().setFromPoints(pts);
+  const mat=new THREE.LineBasicMaterial({
+   color:Math.random()>.6?0xff4a16:0xffa044,
+   transparent:true,
+   opacity:rand(.07,.25),
+   blending:THREE.AdditiveBlending
+  });
+
+  group.add(new THREE.Line(geo,mat));
+ }
+
+ return group;
+}
+
+const filaments=makeFilaments();
+core.add(filaments);
+
+// Rotating neural lattice
+const lattice=new THREE.Group();
+
+for(let i=0;i<36;i++){
+ const curve=new THREE.EllipseCurve(
+  0,0,rand(2.8,4.4),rand(2.8,4.4),
+  0,Math.PI*2,false,0
+ );
+ const pts=curve.getPoints(240);
+ const geo=new THREE.BufferGeometry().setFromPoints(
+  pts.map(p=>new THREE.Vector3(p.x,p.y,0))
+ );
+ const line=new THREE.Line(
+  geo,
+  new THREE.LineBasicMaterial({
+   color:0xff571b,
+   transparent:true,
+   opacity:.045
+  })
+ );
+ line.rotation.x=Math.random()*Math.PI;
+ line.rotation.y=Math.random()*Math.PI;
+ line.rotation.z=Math.random()*Math.PI;
+ lattice.add(line);
+}
+core.add(lattice);
+
+// Central dark metallic energy core
+const sphere=new THREE.Mesh(
+ new THREE.IcosahedronGeometry(1.15,4),
+ new THREE.MeshBasicMaterial({
+  color:0x100704,
+  wireframe:true,
+  transparent:true,
+  opacity:.8
+ })
+);
+core.add(sphere);
+
+const innerGlow=new THREE.Mesh(
+ new THREE.SphereGeometry(.7,32,32),
+ new THREE.MeshBasicMaterial({
+  color:0xff320b,
+  transparent:true,
+  opacity:.08
+ })
+);
+core.add(innerGlow);
+
+// Surrounding drifting data
+const dust=makeCloud(4500,7,3,0);
+scene.add(dust);
+
+let rx=0,ry=0,tx=0,ty=0;
+let zoom=1,tzoom=1;
+
+function animate(){
+ requestAnimationFrame(animate);
+ const t=clock.getElapsedTime();
+
+ cloud1.material.uniforms.time.value=t;
+ cloud2.material.uniforms.time.value=t*1.4;
+ cloud3.material.uniforms.time.value=t*.7;
+
+ cloud1.rotation.y+=.0005;
+ cloud2.rotation.y-=.001;
+ cloud2.rotation.x+=.0004;
+ cloud3.rotation.z+=.0002;
+
+ filaments.rotation.y+=.0003;
+ lattice.rotation.x+=.0003;
+ lattice.rotation.y-=.0005;
+ sphere.rotation.x+=.003;
+ sphere.rotation.y+=.004;
+
+ rx+=(tx-rx)*.04;
+ ry+=(ty-ry)*.04;
+ zoom+=(tzoom-zoom)*.05;
+
+ core.rotation.x=rx;
+ core.rotation.y=ry;
+ core.scale.setScalar(zoom);
+
+ dust.rotation.y+=.0002;
+
+ renderer.render(scene,camera);
+}
+animate();
+
+window.addEventListener("resize",()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+
+// Camera gesture control
+const video=document.querySelector("#cam");
+const button=document.querySelector("#activate");
+const status=document.querySelector("#status");
+
+button.onclick=async()=>{
+ button.disabled=true;
+ status.textContent="CAMERA INITIALIZING";
+
+ try{
+  const hands=new Hands({
+   locateFile:f=>"https://cdn.jsdelivr.net/npm/@mediapipe/hands/"+f
+  });
+
+  hands.setOptions({
+   maxNumHands:2,
+   modelComplexity:1,
+   minDetectionConfidence:.6,
+   minTrackingConfidence:.6
+  });
+
+  hands.onResults(r=>{
+   const h=r.multiHandLandmarks||[];
+
+   if(h.length>=2){
+    const a=h[0][0],b=h[1][0];
+    const d=Math.hypot(a.x-b.x,a.y-b.y);
+    tzoom=Math.max(.55,Math.min(2.4,d*3.5));
+    status.textContent="DUAL HAND MANIPULATION";
+   }
+
+   if(h.length===1){
+    tx=(h[0][0].y-.5)*3;
+    ty=(h[0][0].x-.5)*5;
+    status.textContent="NEURAL CORE TRACKING";
+   }
+  });
+
+  const cam=new Camera(video,{
+   onFrame:async()=>await hands.send({image:video}),
+   width:640,height:480
+  });
+
+  await cam.start();
+  button.textContent="CAMERA CONNECTED";
+  status.textContent="NEURAL CORE ONLINE";
+
+ }catch(e){
+  button.disabled=false;
+  button.textContent="RETRY CAMERA";
+  status.textContent="CAMERA UNAVAILABLE";
+ }
+};
+</script>
+</body>
+</html>
+</escape>
