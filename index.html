@@ -317,128 +317,145 @@ button.onclick=async()=>{
    minTrackingConfidence:.65
   });
 
-  hands.onResults(r=>{
-   const h=r.multiHandLandmarks||[];
+  
+hands.onResults(r=>{
+ const h=r.multiHandLandmarks||[];
 
-   if(h.length===0){
-    prevX=null;
-    prevY=null;
-    prevPinch=null;
-    prevDistance=null;
-    status.textContent="CORE STANDBY";
-    return;
-   }
-
-   if(h.length>=2){
-    const a=h[0][0];
-    const b=h[1][0];
-    const d=Math.hypot(a.x-b.x,a.y-b.y);
-
-    if(prevDistance!==null){
-     tzoom=Math.max(.5,Math.min(3,
-      tzoom+(d-prevDistance)*3
-     ));
-    }
-
-    prevDistance=d;
-    prevX=null;
-    prevY=null;
-    prevPinch=null;
-
-    status.textContent="DUAL HAND CONTROL";
-    return;
-   }
-
-   const hand=h[0];
-   const wrist=hand[0];
-   const thumb=hand[4];
-   const index=hand[8];
-
-   let extended=0;
-
-   for(const tip of [8,12,16,20]){
-    const pip=hand[tip-2];
-
-    const tipDist=Math.hypot(
-     hand[tip].x-wrist.x,
-     hand[tip].y-wrist.y
-    );
-
-    const pipDist=Math.hypot(
-     pip.x-wrist.x,
-     pip.y-wrist.y
-    );
-
-    if(tipDist>pipDist*1.12)extended++;
-   }
-
-   const fist=extended<=1;
-
-   if(fist){
-    prevX=null;
-    prevY=null;
-    status.textContent="CORE LOCKED";
-   }else{
-    status.textContent="OPEN HAND CONTROL";
-
-    if(prevX!==null){
-     const dx=wrist.x-prevX;
-     const dy=wrist.y-prevY;
-
-     if(Math.abs(dx)>.008)
-      targetY-=dx*.6;
-
-     if(Math.abs(dy)>.008)
-      targetX+=dy*.6;
-    }
-
-    prevX=wrist.x;
-    prevY=wrist.y;
-   }
-
-   const pinch=Math.hypot(
-    thumb.x-index.x,
-    thumb.y-index.y
-   );
-
-   const palmSize=Math.hypot(
-    wrist.x-hand[9].x,
-    wrist.y-hand[9].y
-   );
-
-   const normalized=pinch/Math.max(palmSize,.001);
-
-   if(prevPinch!==null){
-    const delta=normalized-prevPinch;
-
-    tzoom=Math.max(.5,Math.min(3,
-     tzoom+delta*1.2
-    ));
-   }
-
-   prevPinch=normalized;
-  });
-
-  trackingCamera=new Camera(video,{
-   onFrame:async()=>{
-    await hands.send({image:video});
-   },
-   width:640,
-   height:480
-  });
-
-  await trackingCamera.start();
-
-  status.textContent="GESTURE CONTROL ONLINE";
-  button.textContent="GESTURE CONTROL ACTIVE";
-
- }catch(error){
-  console.error(error);
-  status.textContent="CAMERA ERROR";
-  button.disabled=false;
-  button.textContent="RETRY GESTURE CONTROL";
+ if(h.length===0){
+  prevX=null;
+  prevY=null;
+  prevPinch=null;
+  prevDistance=null;
+  status.textContent="CORE STANDBY";
+  return;
  }
-};
+
+ // TWO HANDS:
+ // First hand locks zoom.
+ // Second hand controls rotation.
+ if(h.length>=2){
+  prevPinch=null;
+  prevDistance=null;
+
+  const hand=h[1];
+  const wrist=hand[0];
+
+  let extended=0;
+
+  for(const tip of [8,12,16,20]){
+   const pip=hand[tip-2];
+
+   const tipDist=Math.hypot(
+    hand[tip].x-wrist.x,
+    hand[tip].y-wrist.y
+   );
+
+   const pipDist=Math.hypot(
+    pip.x-wrist.x,
+    pip.y-wrist.y
+   );
+
+   if(tipDist>pipDist*1.12)extended++;
+  }
+
+  const fist=extended<=1;
+
+  if(fist){
+   prevX=null;
+   prevY=null;
+   status.textContent="ROTATION LOCKED — ZOOM HOLD";
+  }else{
+   if(prevX!==null){
+    const dx=wrist.x-prevX;
+    const dy=wrist.y-prevY;
+
+    if(Math.abs(dx)>.003)
+     targetY-=dx*1.5;
+
+    if(Math.abs(dy)>.003)
+     targetX+=dy*1.5;
+   }
+
+   prevX=wrist.x;
+   prevY=wrist.y;
+
+   status.textContent="DUAL HAND — ROTATE / ZOOM HOLD";
+  }
+
+  return;
+ }
+
+ // ONE HAND MODE
+ const hand=h[0];
+ const wrist=hand[0];
+ const thumb=hand[4];
+ const index=hand[8];
+
+ let extended=0;
+
+ for(const tip of [8,12,16,20]){
+  const pip=hand[tip-2];
+
+  const tipDist=Math.hypot(
+   hand[tip].x-wrist.x,
+   hand[tip].y-wrist.y
+  );
+
+  const pipDist=Math.hypot(
+   pip.x-wrist.x,
+   pip.y-wrist.y
+  );
+
+  if(tipDist>pipDist*1.12)extended++;
+ }
+
+ const fist=extended<=1;
+
+ if(fist){
+  prevX=null;
+  prevY=null;
+  status.textContent="CORE LOCKED";
+ }else{
+  if(prevX!==null){
+   const dx=wrist.x-prevX;
+   const dy=wrist.y-prevY;
+
+   if(Math.abs(dx)>.003)
+    targetY-=dx*1.5;
+
+   if(Math.abs(dy)>.003)
+    targetX+=dy*1.5;
+  }
+
+  prevX=wrist.x;
+  prevY=wrist.y;
+
+  status.textContent="SINGLE HAND — FULL ROTATION";
+ }
+
+ const pinch=Math.hypot(
+  thumb.x-index.x,
+  thumb.y-index.y
+ );
+
+ const palmSize=Math.hypot(
+  wrist.x-hand[9].x,
+  wrist.y-hand[9].y
+ );
+
+ const normalized=pinch/Math.max(palmSize,.001);
+
+ if(prevPinch!==null){
+  const delta=normalized-prevPinch;
+
+  tzoom=Math.max(.5,Math.min(3,
+   tzoom+delta*1.2
+  ));
+ }
+
+ prevPinch=normalized;
+});
+
 
 
 </script>
