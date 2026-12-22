@@ -268,13 +268,10 @@ function animate(){
  sphere.rotation.x+=.003;
  sphere.rotation.y+=.004;
 
- rx+=tx;
-ry+=ty;
+ rx+=(targetX-rx)*.18;
+ry+=(targetY-ry)*.18;
 
-tx*=.94;
-ty*=.94;
-
-zoom+=(tzoom-zoom)*.12;
+zoom+=(tzoom-zoom)*.15;
 
 core.rotation.x=rx;
 core.rotation.y=ry;
@@ -298,8 +295,9 @@ const video=document.querySelector("#cam");
 const button=document.querySelector("#activate");
 const status=document.querySelector("#status");
 
-let prevX=null,prevY=null,prevTime=null;
+let prevX=null,prevY=null;
 let prevPinch=null,prevDistance=null;
+let fistLocked=false;
 
 button.onclick=async()=>{
  button.disabled=true;
@@ -317,107 +315,115 @@ button.onclick=async()=>{
    minTrackingConfidence:.65
   });
 
-  hands.onResults(r=>{
-   const h=r.multiHandLandmarks||[];
-   const now=performance.now();
+  
+hands.onResults(r=>{
+ const h=r.multiHandLandmarks||[];
 
-   if(h.length===0){
-    prevX=null;
-    prevY=null;
-    prevTime=null;
-    prevPinch=null;
-    prevDistance=null;
-    status.textContent="CORE ACTIVE — MOMENTUM";
-    return;
-   }
-
-   // TWO HANDS: zoom using wrist separation
-   if(h.length>=2){
-    const a=h[0][0],b=h[1][0];
-    const d=Math.hypot(a.x-b.x,a.y-b.y);
-
-    if(prevDistance!==null){
-     tzoom=Math.max(.5,Math.min(3,
-      tzoom+(d-prevDistance)*5
-     ));
-    }
-
-    prevDistance=d;
-    prevX=null;
-    prevY=null;
-    prevTime=null;
-    prevPinch=null;
-
-    status.textContent="DUAL HAND HOLOGRAM CONTROL";
-    return;
-   }
-
-   // ONE HAND: rotation + pinch zoom
-   const hand=h[0];
-   const wrist=hand[0];
-   const thumb=hand[4];
-   const index=hand[8];
-   const middle=hand[12];
-   const palm=hand[9];
-
-   const pinch=Math.hypot(
-    thumb.x-index.x,
-    thumb.y-index.y
-   );
-
-   // Normalize pinch by palm size
-   const palmSize=Math.hypot(
-    wrist.x-middle.x,
-    wrist.y-middle.y
-   );
-
-   const pinchSize=pinch/Math.max(palmSize,.001);
-
-   if(prevPinch!==null){
-    const delta=pinchSize-prevPinch;
-
-    tzoom=Math.max(.5,Math.min(3,
-     tzoom+delta*1.6
-    ));
-   }
-
-   prevPinch=pinchSize;
-
-   // Hand motion controls rotation
-   if(prevX!==null){
-    const dt=Math.max(.01,(now-prevTime)/16.67);
-
-    const dx=(wrist.x-prevX)*dt;
-    const dy=(wrist.y-prevY)*dt;
-
-    ty-=dx*3.5;
-    tx+=dy*3.5;
-   }
-
-   prevX=wrist.x;
-   prevY=wrist.y;
-   prevTime=now;
-   prevDistance=null;
-
-   status.textContent="SINGLE HAND CONTROL ACTIVE";
-  });
-
-  const cam=new Camera(video,{
-   onFrame:async()=>await hands.send({image:video}),
-   width:640,height:480
-  });
-
-  await cam.start();
-
-  button.textContent="CAMERA CONNECTED";
-  status.textContent="NEURAL CORE ONLINE";
-
- }catch(e){
-  button.disabled=false;
-  button.textContent="RETRY CAMERA";
-  status.textContent="CAMERA UNAVAILABLE";
+ if(h.length===0){
+  prevX=null;
+  prevY=null;
+  prevPinch=null;
+  prevDistance=null;
+  status.textContent="CORE STANDBY";
+  return;
  }
-};
+
+ // TWO HANDS: controlled zoom
+ if(h.length>=2){
+  const a=h[0][0],b=h[1][0];
+  const d=Math.hypot(a.x-b.x,a.y-b.y);
+
+  if(prevDistance!==null){
+   tzoom=Math.max(.5,Math.min(3,
+    tzoom+(d-prevDistance)*3
+   ));
+  }
+
+  prevDistance=d;
+  prevX=null;
+  prevY=null;
+  prevPinch=null;
+
+  status.textContent="DUAL HAND CONTROL";
+  return;
+ }
+
+ const hand=h[0];
+ const wrist=hand[0];
+ const thumb=hand[4];
+ const index=hand[8];
+
+ // Detect fist using extended fingers
+ let extended=0;
+
+ for(const tip of [8,12,16,20]){
+  const pip=hand[tip-2];
+  const tipPoint=hand[tip];
+
+  const tipDist=Math.hypot(
+   tipPoint.x-wrist.x,
+   tipPoint.y-wrist.y
+  );
+
+  const pipDist=Math.hypot(
+   pip.x-wrist.x,
+   pip.y-wrist.y
+  );
+
+  if(tipDist>pipDist*1.12)extended++;
+ }
+
+ // Open palm = control
+ // Closed fist = lock core
+ fistLocked=extended<=1;
+
+ if(fistLocked){
+  prevX=null;
+  prevY=null;
+  status.textContent="CORE LOCKED";
+ }else{
+  status.textContent="OPEN HAND — ACTIVE CONTROL";
+
+  if(prevX!==null){
+   let dx=wrist.x-prevX;
+   let dy=wrist.y-prevY;
+
+   // Ignore tiny camera tracking jitter
+   if(Math.abs(dx)>.008)
+    targetY-=dx*1.1;
+
+   if(Math.abs(dy)>.008)
+    targetX+=dy*1.1;
+  }
+
+  prevX=wrist.x;
+  prevY=wrist.y;
+ }
+
+ // One-hand pinch zoom
+ const pinch=Math.hypot(
+  thumb.x-index.x,
+  thumb.y-index.y
+ );
+
+ const palmSize=Math.hypot(
+  wrist.x-hand[9].x,
+  wrist.y-hand[9].y
+ );
+
+ const normalized=pinch/Math.max(palmSize,.001);
+
+ if(prevPinch!==null){
+  const delta=normalized-prevPinch;
+
+  tzoom=Math.max(.5,Math.min(3,
+   tzoom+delta*1.2
+  ));
+ }
+
+ prevPinch=normalized;
+});
+
 </script>
 </body>
 </html>
