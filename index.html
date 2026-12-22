@@ -268,13 +268,17 @@ function animate(){
  sphere.rotation.x+=.003;
  sphere.rotation.y+=.004;
 
- rx+=(tx-rx)*.04;
- ry+=(ty-ry)*.04;
- zoom+=(tzoom-zoom)*.05;
+ rx+=tx;
+ry+=ty;
 
- core.rotation.x=rx;
- core.rotation.y=ry;
- core.scale.setScalar(zoom);
+tx*=.94;
+ty*=.94;
+
+zoom+=(tzoom-zoom)*.12;
+
+core.rotation.x=rx;
+core.rotation.y=ry;
+core.scale.setScalar(zoom);
 
  dust.rotation.y+=.0002;
 
@@ -289,9 +293,13 @@ window.addEventListener("resize",()=>{
 });
 
 // Camera gesture control
+
 const video=document.querySelector("#cam");
 const button=document.querySelector("#activate");
 const status=document.querySelector("#status");
+
+let prevX=null,prevY=null,prevTime=null;
+let prevPinch=null,prevDistance=null;
 
 button.onclick=async()=>{
  button.disabled=true;
@@ -305,25 +313,93 @@ button.onclick=async()=>{
   hands.setOptions({
    maxNumHands:2,
    modelComplexity:1,
-   minDetectionConfidence:.6,
-   minTrackingConfidence:.6
+   minDetectionConfidence:.65,
+   minTrackingConfidence:.65
   });
 
   hands.onResults(r=>{
    const h=r.multiHandLandmarks||[];
+   const now=performance.now();
 
+   if(h.length===0){
+    prevX=null;
+    prevY=null;
+    prevTime=null;
+    prevPinch=null;
+    prevDistance=null;
+    status.textContent="CORE ACTIVE — MOMENTUM";
+    return;
+   }
+
+   // TWO HANDS: zoom using wrist separation
    if(h.length>=2){
     const a=h[0][0],b=h[1][0];
     const d=Math.hypot(a.x-b.x,a.y-b.y);
-    tzoom=Math.max(.55,Math.min(2.4,d*3.5));
-    status.textContent="DUAL HAND MANIPULATION";
+
+    if(prevDistance!==null){
+     tzoom=Math.max(.5,Math.min(3,
+      tzoom+(d-prevDistance)*5
+     ));
+    }
+
+    prevDistance=d;
+    prevX=null;
+    prevY=null;
+    prevTime=null;
+    prevPinch=null;
+
+    status.textContent="DUAL HAND HOLOGRAM CONTROL";
+    return;
    }
 
-   if(h.length===1){
-    tx=(h[0][0].y-.5)*3;
-    ty=(h[0][0].x-.5)*5;
-    status.textContent="NEURAL CORE TRACKING";
+   // ONE HAND: rotation + pinch zoom
+   const hand=h[0];
+   const wrist=hand[0];
+   const thumb=hand[4];
+   const index=hand[8];
+   const middle=hand[12];
+   const palm=hand[9];
+
+   const pinch=Math.hypot(
+    thumb.x-index.x,
+    thumb.y-index.y
+   );
+
+   // Normalize pinch by palm size
+   const palmSize=Math.hypot(
+    wrist.x-middle.x,
+    wrist.y-middle.y
+   );
+
+   const pinchSize=pinch/Math.max(palmSize,.001);
+
+   if(prevPinch!==null){
+    const delta=pinchSize-prevPinch;
+
+    tzoom=Math.max(.5,Math.min(3,
+     tzoom+delta*1.6
+    ));
    }
+
+   prevPinch=pinchSize;
+
+   // Hand motion controls rotation
+   if(prevX!==null){
+    const dt=Math.max(.01,(now-prevTime)/16.67);
+
+    const dx=(wrist.x-prevX)*dt;
+    const dy=(wrist.y-prevY)*dt;
+
+    ty-=dx*3.5;
+    tx+=dy*3.5;
+   }
+
+   prevX=wrist.x;
+   prevY=wrist.y;
+   prevTime=now;
+   prevDistance=null;
+
+   status.textContent="SINGLE HAND CONTROL ACTIVE";
   });
 
   const cam=new Camera(video,{
@@ -332,6 +408,7 @@ button.onclick=async()=>{
   });
 
   await cam.start();
+
   button.textContent="CAMERA CONNECTED";
   status.textContent="NEURAL CORE ONLINE";
 
@@ -344,4 +421,3 @@ button.onclick=async()=>{
 </script>
 </body>
 </html>
-</escape>
