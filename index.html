@@ -336,73 +336,192 @@ window.addEventListener("resize",()=>{
 
 // HAND TRACKING SYSTEM
 
-const video=document.querySelector("#cam");
-const button=document.querySelector("#activate");
-const status=document.querySelector("#status");
+// ULTRON — STABLE GESTURE CONTROL
 
-let prevX=null,prevY=null;
-let prevPinch=null;
-let trackingCamera=null;
-let gestureLocked=false;
+const video = document.querySelector("#cam");
+const button = document.querySelector("#activate");
+const status = document.querySelector("#status");
 
-// FINGER EXTENSION RECOGNITION
+let trackingCamera = null;
+
+let prevRotX = null;
+let prevRotY = null;
+
+let prevZoomMetric = null;
+let controlMode = 0;
+
+// CONTROL SETTINGS
+
+const ROTATION_SENSITIVITY = 1.05;
+const ROTATION_DEADZONE = 0.0035;
+const ZOOM_SENSITIVITY = 0.85;
+
+const MIN_ZOOM = 0.55;
+const MAX_ZOOM = 2.8;
+
+// RESET TRACKING BASELINES
+
+function resetGestureBaseline(){
+ prevRotX = null;
+ prevRotY = null;
+ prevZoomMetric = null;
+}
+
+// FINGER RECOGNITION
 
 function getFingerState(hand){
- const wrist=hand[0];
- let extended=0;
+ const wrist = hand[0];
+ let extended = 0;
 
  for(const tip of [8,12,16,20]){
-  const pip=hand[tip-2];
+  const pip = hand[tip-2];
 
-  const tipDist=Math.hypot(
+  const tipDist = Math.hypot(
    hand[tip].x-wrist.x,
    hand[tip].y-wrist.y
   );
 
-  const pipDist=Math.hypot(
+  const pipDist = Math.hypot(
    pip.x-wrist.x,
    pip.y-wrist.y
   );
 
-  if(tipDist>pipDist*1.12)extended++;
+  if(tipDist > pipDist*1.12){
+   extended++;
+  }
  }
 
  return {
   extended,
-  fist:extended<=1,
-  open:extended>=3
+  fist: extended <= 1,
+  open: extended >= 3
  };
 }
 
-// ROTATION CONTROL
+// SMOOTH ROTATION
 
-function rotateFromHand(hand){
- const wrist=hand[0];
+function rotateFromPosition(x,y){
+ if(prevRotX !== null && prevRotY !== null){
 
- if(prevX!==null){
-  const dx=wrist.x-prevX;
-  const dy=wrist.y-prevY;
+  let dx = x-prevRotX;
+  let dy = y-prevRotY;
 
-  // Increased sensitivity, full direction control
-  if(Math.abs(dx)>.003)
-   targetY-=dx*1.5;
+  // Ignore tiny tracking fluctuations
 
-  if(Math.abs(dy)>.003)
-   targetX+=dy*1.5;
+  if(Math.abs(dx) < ROTATION_DEADZONE){
+   dx = 0;
+  }
+
+  if(Math.abs(dy) < ROTATION_DEADZONE){
+   dy = 0;
+  }
+
+  // Small, controlled rotation
+  // No accumulated velocity or spinning
+
+  targetY -= dx*ROTATION_SENSITIVITY;
+  targetX += dy*ROTATION_SENSITIVITY;
+
  }
 
- prevX=wrist.x;
- prevY=wrist.y;
+ prevRotX = x;
+ prevRotY = y;
 }
 
-// BUTTON
+// TWO HAND ZOOM
 
-button.onclick=async()=>{
- button.disabled=true;
- status.textContent="INITIALIZING CAMERA";
+function twoHandZoom(handA,handB){
+
+ const a = handA[9];
+ const b = handB[9];
+
+ const wristA = handA[0];
+ const wristB = handB[0];
+
+ const distance = Math.hypot(
+  a.x-b.x,
+  a.y-b.y
+ );
+
+ // Normalize distance by average palm size
+ // This helps reduce camera-distance sensitivity
+
+ const palmA = Math.hypot(
+  a.x-wristA.x,
+  a.y-wristA.y
+ );
+
+ const palmB = Math.hypot(
+  b.x-wristB.x,
+  b.y-wristB.y
+ );
+
+ const averagePalm = (palmA+palmB)*0.5;
+
+ const metric = distance/Math.max(averagePalm,0.001);
+
+ if(prevZoomMetric !== null){
+
+  const delta = metric-prevZoomMetric;
+
+  // Spread hands = zoom in
+  // Bring hands together = zoom out
+
+  tzoom = THREE.MathUtils.clamp(
+   tzoom+delta*ZOOM_SENSITIVITY,
+   MIN_ZOOM,
+   MAX_ZOOM
+  );
+ }
+
+ prevZoomMetric = metric;
+}
+
+// ONE HAND PINCH ZOOM
+
+function oneHandZoom(hand){
+
+ const thumb = hand[4];
+ const index = hand[8];
+ const wrist = hand[0];
+ const palm = hand[9];
+
+ const pinch = Math.hypot(
+  thumb.x-index.x,
+  thumb.y-index.y
+ );
+
+ const palmSize = Math.hypot(
+  wrist.x-palm.x,
+  wrist.y-palm.y
+ );
+
+ const metric = pinch/Math.max(palmSize,0.001);
+
+ if(prevZoomMetric !== null){
+
+  const delta = metric-prevZoomMetric;
+
+  tzoom = THREE.MathUtils.clamp(
+   tzoom+delta*0.5,
+   MIN_ZOOM,
+   MAX_ZOOM
+  );
+ }
+
+ prevZoomMetric = metric;
+}
+
+// START CAMERA AND TRACKING
+
+button.onclick = async()=>{
+
+ button.disabled = true;
+ status.textContent = "INITIALIZING CAMERA";
 
  try{
-  const hands=new Hands({
+
+  const hands = new Hands({
    locateFile:f=>
     "https://cdn.jsdelivr.net/npm/@mediapipe/hands/"+f
   });
@@ -410,39 +529,68 @@ button.onclick=async()=>{
   hands.setOptions({
    maxNumHands:2,
    modelComplexity:1,
-   minDetectionConfidence:.65,
-   minTrackingConfidence:.65
+   minDetectionConfidence:0.7,
+   minTrackingConfidence:0.7
   });
 
-  hands.onResults(r=>{
-   const h=r.multiHandLandmarks||[];
+  hands.onResults(results=>{
 
-   if(h.length===0){
-    prevX=null;
-    prevY=null;
-    prevPinch=null;
-    gestureLocked=false;
-    status.textContent="CORE STANDBY";
+   const h = results.multiHandLandmarks || [];
+
+   if(h.length === 0){
+
+    resetGestureBaseline();
+    controlMode = 0;
+
+    status.textContent = "CORE STANDBY";
     return;
    }
 
+   // RESET BASELINES WHEN SWITCHING MODES
+   // Prevents sudden jumps when a second hand appears
+
+   const newMode = h.length >= 2 ? 2 : 1;
+
+   if(newMode !== controlMode){
+
+    resetGestureBaseline();
+    controlMode = newMode;
+   }
+
    // TWO HAND MODE
-   // Zoom is locked at its current level.
-   // Use the second detected hand to rotate.
 
-   if(h.length>=2){
-    prevPinch=null;
+   if(h.length >= 2){
 
-    const rotationHand=h[1];
-    const state=getFingerState(rotationHand);
+    const handA = h[0];
+    const handB = h[1];
 
-    if(state.fist){
-     prevX=null;
-     prevY=null;
-     status.textContent="ROTATION PAUSED — ZOOM LOCKED";
+    // Use the midpoint between hands for rotation
+    // Moving either hand contributes to rotation
+
+    const centerX = (handA[9].x+handB[9].x)*0.5;
+    const centerY = (handA[9].y+handB[9].y)*0.5;
+
+    const stateA = getFingerState(handA);
+    const stateB = getFingerState(handB);
+
+    // Zoom always remains active
+
+    twoHandZoom(handA,handB);
+
+    // A fist pauses rotation only
+
+    if(stateA.fist || stateB.fist){
+
+     prevRotX = null;
+     prevRotY = null;
+
+     status.textContent = "DUAL HAND — ZOOM ACTIVE / ROTATION PAUSED";
+
     }else{
-     rotateFromHand(rotationHand);
-     status.textContent="DUAL HAND — ROTATION ACTIVE / ZOOM LOCKED";
+
+     rotateFromPosition(centerX,centerY);
+
+     status.textContent = "DUAL HAND — ROTATION + ZOOM ACTIVE";
     }
 
     return;
@@ -450,53 +598,36 @@ button.onclick=async()=>{
 
    // ONE HAND MODE
 
-   const hand=h[0];
-   const state=getFingerState(hand);
+   const hand = h[0];
+   const state = getFingerState(hand);
 
    if(state.fist){
-    prevX=null;
-    prevY=null;
-    prevPinch=null;
-    status.textContent="CORE LOCKED";
+
+    prevRotX = null;
+    prevRotY = null;
+
+    // Keep pinch baseline ready
+    // Rotation pauses while zoom remains usable
+
+    oneHandZoom(hand);
+
+    status.textContent = "FIST — ROTATION PAUSED";
     return;
    }
 
    // OPEN HAND ROTATION
 
-   rotateFromHand(hand);
-   status.textContent="SINGLE HAND — ROTATION ACTIVE";
+   rotateFromPosition(hand[9].x,hand[9].y);
 
    // ONE HAND PINCH ZOOM
 
-   const thumb=hand[4];
-   const index=hand[8];
-   const wrist=hand[0];
-   const palm=hand[9];
+   oneHandZoom(hand);
 
-   const pinch=Math.hypot(
-    thumb.x-index.x,
-    thumb.y-index.y
-   );
+   status.textContent = "SINGLE HAND — ROTATION + ZOOM ACTIVE";
 
-   const palmSize=Math.hypot(
-    wrist.x-palm.x,
-    wrist.y-palm.y
-   );
-
-   const normalized=pinch/Math.max(palmSize,.001);
-
-   if(prevPinch!==null){
-    const delta=normalized-prevPinch;
-
-    tzoom=Math.max(.5,Math.min(3,
-     tzoom+delta*1.2
-    ));
-   }
-
-   prevPinch=normalized;
   });
 
-  trackingCamera=new Camera(video,{
+  trackingCamera = new Camera(video,{
    onFrame:async()=>{
     await hands.send({image:video});
    },
@@ -506,15 +637,16 @@ button.onclick=async()=>{
 
   await trackingCamera.start();
 
-  status.textContent="GESTURE CONTROL ONLINE";
-  button.textContent="GESTURE CONTROL ACTIVE";
+  status.textContent = "GESTURE CONTROL ONLINE";
+  button.textContent = "GESTURE CONTROL ACTIVE";
 
  }catch(error){
+
   console.error(error);
 
-  status.textContent="CAMERA ERROR";
-  button.disabled=false;
-  button.textContent="RETRY GESTURE CONTROL";
+  status.textContent = "CAMERA ERROR";
+  button.disabled = false;
+  button.textContent = "RETRY GESTURE CONTROL";
  }
 };
 </script>
