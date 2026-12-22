@@ -246,7 +246,9 @@ core.add(innerGlow);
 const dust=makeCloud(4500,7,3,0);
 scene.add(dust);
 
-let rx=0,ry=0,tx=0,ty=0;
+
+let rx=0,ry=0;
+let targetX=0,targetY=0;
 let zoom=1,tzoom=1;
 
 function animate(){
@@ -265,22 +267,23 @@ function animate(){
  filaments.rotation.y+=.0003;
  lattice.rotation.x+=.0003;
  lattice.rotation.y-=.0005;
+
  sphere.rotation.x+=.003;
  sphere.rotation.y+=.004;
 
- rx+=(targetX-rx)*.18;
-ry+=(targetY-ry)*.18;
+ rx+=(targetX-rx)*.12;
+ ry+=(targetY-ry)*.12;
+ zoom+=(tzoom-zoom)*.12;
 
-zoom+=(tzoom-zoom)*.15;
-
-core.rotation.x=rx;
-core.rotation.y=ry;
-core.scale.setScalar(zoom);
+ core.rotation.x=rx;
+ core.rotation.y=ry;
+ core.scale.setScalar(zoom);
 
  dust.rotation.y+=.0002;
 
  renderer.render(scene,camera);
 }
+
 animate();
 
 window.addEventListener("resize",()=>{
@@ -289,23 +292,22 @@ window.addEventListener("resize",()=>{
  renderer.setSize(innerWidth,innerHeight);
 });
 
-// Camera gesture control
-
 const video=document.querySelector("#cam");
 const button=document.querySelector("#activate");
 const status=document.querySelector("#status");
 
 let prevX=null,prevY=null;
 let prevPinch=null,prevDistance=null;
-let fistLocked=false;
+let trackingCamera=null;
 
 button.onclick=async()=>{
  button.disabled=true;
- status.textContent="CAMERA INITIALIZING";
+ status.textContent="INITIALIZING CAMERA";
 
  try{
   const hands=new Hands({
-   locateFile:f=>"https://cdn.jsdelivr.net/npm/@mediapipe/hands/"+f
+   locateFile:f=>
+    "https://cdn.jsdelivr.net/npm/@mediapipe/hands/"+f
   });
 
   hands.setOptions({
@@ -315,114 +317,129 @@ button.onclick=async()=>{
    minTrackingConfidence:.65
   });
 
-  
-hands.onResults(r=>{
- const h=r.multiHandLandmarks||[];
+  hands.onResults(r=>{
+   const h=r.multiHandLandmarks||[];
 
- if(h.length===0){
-  prevX=null;
-  prevY=null;
-  prevPinch=null;
-  prevDistance=null;
-  status.textContent="CORE STANDBY";
-  return;
+   if(h.length===0){
+    prevX=null;
+    prevY=null;
+    prevPinch=null;
+    prevDistance=null;
+    status.textContent="CORE STANDBY";
+    return;
+   }
+
+   if(h.length>=2){
+    const a=h[0][0];
+    const b=h[1][0];
+    const d=Math.hypot(a.x-b.x,a.y-b.y);
+
+    if(prevDistance!==null){
+     tzoom=Math.max(.5,Math.min(3,
+      tzoom+(d-prevDistance)*3
+     ));
+    }
+
+    prevDistance=d;
+    prevX=null;
+    prevY=null;
+    prevPinch=null;
+
+    status.textContent="DUAL HAND CONTROL";
+    return;
+   }
+
+   const hand=h[0];
+   const wrist=hand[0];
+   const thumb=hand[4];
+   const index=hand[8];
+
+   let extended=0;
+
+   for(const tip of [8,12,16,20]){
+    const pip=hand[tip-2];
+
+    const tipDist=Math.hypot(
+     hand[tip].x-wrist.x,
+     hand[tip].y-wrist.y
+    );
+
+    const pipDist=Math.hypot(
+     pip.x-wrist.x,
+     pip.y-wrist.y
+    );
+
+    if(tipDist>pipDist*1.12)extended++;
+   }
+
+   const fist=extended<=1;
+
+   if(fist){
+    prevX=null;
+    prevY=null;
+    status.textContent="CORE LOCKED";
+   }else{
+    status.textContent="OPEN HAND CONTROL";
+
+    if(prevX!==null){
+     const dx=wrist.x-prevX;
+     const dy=wrist.y-prevY;
+
+     if(Math.abs(dx)>.008)
+      targetY-=dx*.6;
+
+     if(Math.abs(dy)>.008)
+      targetX+=dy*.6;
+    }
+
+    prevX=wrist.x;
+    prevY=wrist.y;
+   }
+
+   const pinch=Math.hypot(
+    thumb.x-index.x,
+    thumb.y-index.y
+   );
+
+   const palmSize=Math.hypot(
+    wrist.x-hand[9].x,
+    wrist.y-hand[9].y
+   );
+
+   const normalized=pinch/Math.max(palmSize,.001);
+
+   if(prevPinch!==null){
+    const delta=normalized-prevPinch;
+
+    tzoom=Math.max(.5,Math.min(3,
+     tzoom+delta*1.2
+    ));
+   }
+
+   prevPinch=normalized;
+  });
+
+  trackingCamera=new Camera(video,{
+   onFrame:async()=>{
+    await hands.send({image:video});
+   },
+   width:640,
+   height:480
+  });
+
+  await trackingCamera.start();
+
+  status.textContent="GESTURE CONTROL ONLINE";
+  button.textContent="GESTURE CONTROL ACTIVE";
+
+ }catch(error){
+  console.error(error);
+  status.textContent="CAMERA ERROR";
+  button.disabled=false;
+  button.textContent="RETRY GESTURE CONTROL";
  }
+};
 
- // TWO HANDS: controlled zoom
- if(h.length>=2){
-  const a=h[0][0],b=h[1][0];
-  const d=Math.hypot(a.x-b.x,a.y-b.y);
-
-  if(prevDistance!==null){
-   tzoom=Math.max(.5,Math.min(3,
-    tzoom+(d-prevDistance)*3
-   ));
-  }
-
-  prevDistance=d;
-  prevX=null;
-  prevY=null;
-  prevPinch=null;
-
-  status.textContent="DUAL HAND CONTROL";
-  return;
- }
-
- const hand=h[0];
- const wrist=hand[0];
- const thumb=hand[4];
- const index=hand[8];
-
- // Detect fist using extended fingers
- let extended=0;
-
- for(const tip of [8,12,16,20]){
-  const pip=hand[tip-2];
-  const tipPoint=hand[tip];
-
-  const tipDist=Math.hypot(
-   tipPoint.x-wrist.x,
-   tipPoint.y-wrist.y
-  );
-
-  const pipDist=Math.hypot(
-   pip.x-wrist.x,
-   pip.y-wrist.y
-  );
-
-  if(tipDist>pipDist*1.12)extended++;
- }
-
- // Open palm = control
- // Closed fist = lock core
- fistLocked=extended<=1;
-
- if(fistLocked){
-  prevX=null;
-  prevY=null;
-  status.textContent="CORE LOCKED";
- }else{
-  status.textContent="OPEN HAND — ACTIVE CONTROL";
-
-  if(prevX!==null){
-   let dx=wrist.x-prevX;
-   let dy=wrist.y-prevY;
-
-   // Ignore tiny camera tracking jitter
-   if(Math.abs(dx)>.008)
-    targetY-=dx*1.1;
-
-   if(Math.abs(dy)>.008)
-    targetX+=dy*1.1;
-  }
-
-  prevX=wrist.x;
-  prevY=wrist.y;
- }
-
- // One-hand pinch zoom
- const pinch=Math.hypot(
-  thumb.x-index.x,
-  thumb.y-index.y
- );
-
- const palmSize=Math.hypot(
-  wrist.x-hand[9].x,
-  wrist.y-hand[9].y
- );
-
- const normalized=pinch/Math.max(palmSize,.001);
-
- if(prevPinch!==null){
-  const delta=normalized-prevPinch;
-
-  tzoom=Math.max(.5,Math.min(3,
-   tzoom+delta*1.2
-  ));
- }
-
- prevPinch=normalized;
-});
 
 </script>
 </body>
