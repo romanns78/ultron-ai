@@ -8,18 +8,37 @@
 
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#030201;color:#ff9b42;font-family:Arial,sans-serif}
+html,body{
+ margin:0;width:100%;height:100%;overflow:hidden;
+ background:#030201;color:#ff9b42;font-family:Arial,sans-serif
+}
 canvas{position:fixed;inset:0;width:100%;height:100%}
-#hud{position:fixed;inset:0;pointer-events:none;padding:24px;display:flex;flex-direction:column;justify-content:space-between}
+#hud{
+ position:fixed;inset:0;pointer-events:none;padding:24px;
+ display:flex;flex-direction:column;justify-content:space-between
+}
 .top{display:flex;justify-content:space-between;align-items:center}
-.logo{font-size:20px;letter-spacing:8px;color:#ff6a26;text-shadow:0 0 18px #ff3100}
+.logo{
+ font-size:20px;letter-spacing:8px;color:#ff6a26;
+ text-shadow:0 0 18px #ff3100
+}
 .sub{font-size:9px;letter-spacing:3px;color:#87502b;margin-top:7px}
 .status{font-size:10px;letter-spacing:2px;color:#d47736}
 .bottom{text-align:center}
-button{pointer-events:auto;background:#0b0503;border:1px solid #7e3518;color:#ff9a45;padding:15px 25px;border-radius:3px;letter-spacing:3px;font-size:10px}
-.info{font-size:9px;letter-spacing:2px;color:#774329;margin-top:15px;line-height:2}
+button{
+ pointer-events:auto;background:#0b0503;border:1px solid #7e3518;
+ color:#ff9a45;padding:15px 25px;border-radius:3px;
+ letter-spacing:3px;font-size:10px
+}
+.info{
+ font-size:9px;letter-spacing:2px;color:#774329;
+ margin-top:15px;line-height:2
+}
 #cam{position:fixed;width:1px;height:1px;opacity:0}
-#shade{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 35%,rgba(0,0,0,.6) 100%)}
+#shade{
+ position:fixed;inset:0;pointer-events:none;
+ background:radial-gradient(ellipse,transparent 35%,rgba(0,0,0,.6) 100%)
+}
 </style>
 </head>
 
@@ -38,7 +57,10 @@ button{pointer-events:auto;background:#0b0503;border:1px solid #7e3518;color:#ff
  </div>
  <div class="bottom">
   <button id="activate">INITIALIZE GESTURE CONTROL</button>
-  <div class="info">NEURAL STRUCTURE ONLINE<br>MOVE HANDS TO MANIPULATE CORE</div>
+  <div class="info">
+   NEURAL STRUCTURE ONLINE<br>
+   MOVE HANDS TO MANIPULATE CORE
+  </div>
  </div>
 </div>
 
@@ -51,6 +73,7 @@ const renderer=new THREE.WebGLRenderer({
  canvas:document.querySelector("#scene"),
  antialias:true,alpha:false
 });
+
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.setSize(innerWidth,innerHeight);
 renderer.setClearColor(0x030201);
@@ -67,7 +90,8 @@ scene.add(core);
 const clock=new THREE.Clock();
 const rand=(a,b)=>a+Math.random()*(b-a);
 
-// Volumetric neural particle shell
+// NEURAL PARTICLE CLOUDS
+
 function makeCloud(count,radius,spread,mode){
  const pos=new Float32Array(count*3);
  const sizes=new Float32Array(count);
@@ -82,7 +106,6 @@ function makeCloud(count,radius,spread,mode){
   let y=Math.cos(v)*r;
   let z=Math.sin(v)*Math.sin(u)*r;
 
-  // Organic irregularity
   x+=Math.sin(y*2.4+z)*.18;
   y+=Math.sin(x*2.2)*.14;
   z+=Math.cos(y*3+x)*.18;
@@ -100,8 +123,7 @@ function makeCloud(count,radius,spread,mode){
 
   sizes[i]=rand(.4,1.7);
 
-  const red=rand(.7,1);
-  colors[i*3]=red;
+  colors[i*3]=rand(.7,1);
   colors[i*3+1]=rand(.18,.48);
   colors[i*3+2]=rand(.015,.09);
  }
@@ -117,11 +139,13 @@ function makeCloud(count,radius,spread,mode){
   blending:THREE.AdditiveBlending,
   vertexColors:true,
   uniforms:{time:{value:0}},
+
   vertexShader:`
    attribute float size;
    uniform float time;
    varying vec3 vColor;
    varying float vAlpha;
+
    void main(){
     vec3 p=position;
     float wave=sin(p.y*2.2+time)*.04;
@@ -132,9 +156,11 @@ function makeCloud(count,radius,spread,mode){
     vColor=color;
     vAlpha=.5+.5*sin(time*2.0+p.y*3.0);
    }`,
+
   fragmentShader:`
    varying vec3 vColor;
    varying float vAlpha;
+
    void main(){
     vec2 p=gl_PointCoord-.5;
     float d=length(p);
@@ -154,7 +180,8 @@ const cloud3=makeCloud(10000,4.4,.35,1);
 
 core.add(cloud1,cloud2,cloud3);
 
-// Twisting filament network
+// FILAMENT NETWORK
+
 function makeFilaments(){
  const group=new THREE.Group();
 
@@ -169,6 +196,7 @@ function makeFilaments(){
    const t=j/129;
    const a=angle+t*turns*Math.PI*2;
    const r=radius*(.4+.6*Math.sin(t*Math.PI));
+
    pts.push(new THREE.Vector3(
     Math.cos(a)*r,
     height*(t-.5)+Math.sin(a*2)*.25,
@@ -177,6 +205,7 @@ function makeFilaments(){
   }
 
   const geo=new THREE.BufferGeometry().setFromPoints(pts);
+
   const mat=new THREE.LineBasicMaterial({
    color:Math.random()>.6?0xff4a16:0xffa044,
    transparent:true,
@@ -193,7 +222,8 @@ function makeFilaments(){
 const filaments=makeFilaments();
 core.add(filaments);
 
-// Rotating neural lattice
+// NEURAL LATTICE
+
 const lattice=new THREE.Group();
 
 for(let i=0;i<36;i++){
@@ -201,10 +231,13 @@ for(let i=0;i<36;i++){
   0,0,rand(2.8,4.4),rand(2.8,4.4),
   0,Math.PI*2,false,0
  );
+
  const pts=curve.getPoints(240);
+
  const geo=new THREE.BufferGeometry().setFromPoints(
   pts.map(p=>new THREE.Vector3(p.x,p.y,0))
  );
+
  const line=new THREE.Line(
   geo,
   new THREE.LineBasicMaterial({
@@ -213,14 +246,18 @@ for(let i=0;i<36;i++){
    opacity:.045
   })
  );
+
  line.rotation.x=Math.random()*Math.PI;
  line.rotation.y=Math.random()*Math.PI;
  line.rotation.z=Math.random()*Math.PI;
+
  lattice.add(line);
 }
+
 core.add(lattice);
 
-// Central dark metallic energy core
+// CENTRAL ENERGY CORE
+
 const sphere=new THREE.Mesh(
  new THREE.IcosahedronGeometry(1.15,4),
  new THREE.MeshBasicMaterial({
@@ -230,6 +267,7 @@ const sphere=new THREE.Mesh(
   opacity:.8
  })
 );
+
 core.add(sphere);
 
 const innerGlow=new THREE.Mesh(
@@ -240,12 +278,15 @@ const innerGlow=new THREE.Mesh(
   opacity:.08
  })
 );
+
 core.add(innerGlow);
 
-// Surrounding drifting data
+// SURROUNDING DATA PARTICLES
+
 const dust=makeCloud(4500,7,3,0);
 scene.add(dust);
 
+// ROTATION AND ZOOM
 
 let rx=0,ry=0;
 let targetX=0,targetY=0;
@@ -253,6 +294,7 @@ let zoom=1,tzoom=1;
 
 function animate(){
  requestAnimationFrame(animate);
+
  const t=clock.getElapsedTime();
 
  cloud1.material.uniforms.time.value=t;
@@ -292,105 +334,21 @@ window.addEventListener("resize",()=>{
  renderer.setSize(innerWidth,innerHeight);
 });
 
+// HAND TRACKING SYSTEM
+
 const video=document.querySelector("#cam");
 const button=document.querySelector("#activate");
 const status=document.querySelector("#status");
 
 let prevX=null,prevY=null;
-let prevPinch=null,prevDistance=null;
+let prevPinch=null;
 let trackingCamera=null;
+let gestureLocked=false;
 
-button.onclick=async()=>{
- button.disabled=true;
- status.textContent="INITIALIZING CAMERA";
+// FINGER EXTENSION RECOGNITION
 
- try{
-  const hands=new Hands({
-   locateFile:f=>
-    "https://cdn.jsdelivr.net/npm/@mediapipe/hands/"+f
-  });
-
-  hands.setOptions({
-   maxNumHands:2,
-   modelComplexity:1,
-   minDetectionConfidence:.65,
-   minTrackingConfidence:.65
-  });
-
-  
-hands.onResults(r=>{
- const h=r.multiHandLandmarks||[];
-
- if(h.length===0){
-  prevX=null;
-  prevY=null;
-  prevPinch=null;
-  prevDistance=null;
-  status.textContent="CORE STANDBY";
-  return;
- }
-
- // TWO HANDS:
- // First hand locks zoom.
- // Second hand controls rotation.
- if(h.length>=2){
-  prevPinch=null;
-  prevDistance=null;
-
-  const hand=h[1];
-  const wrist=hand[0];
-
-  let extended=0;
-
-  for(const tip of [8,12,16,20]){
-   const pip=hand[tip-2];
-
-   const tipDist=Math.hypot(
-    hand[tip].x-wrist.x,
-    hand[tip].y-wrist.y
-   );
-
-   const pipDist=Math.hypot(
-    pip.x-wrist.x,
-    pip.y-wrist.y
-   );
-
-   if(tipDist>pipDist*1.12)extended++;
-  }
-
-  const fist=extended<=1;
-
-  if(fist){
-   prevX=null;
-   prevY=null;
-   status.textContent="ROTATION LOCKED — ZOOM HOLD";
-  }else{
-   if(prevX!==null){
-    const dx=wrist.x-prevX;
-    const dy=wrist.y-prevY;
-
-    if(Math.abs(dx)>.003)
-     targetY-=dx*1.5;
-
-    if(Math.abs(dy)>.003)
-     targetX+=dy*1.5;
-   }
-
-   prevX=wrist.x;
-   prevY=wrist.y;
-
-   status.textContent="DUAL HAND — ROTATE / ZOOM HOLD";
-  }
-
-  return;
- }
-
- // ONE HAND MODE
- const hand=h[0];
+function getFingerState(hand){
  const wrist=hand[0];
- const thumb=hand[4];
- const index=hand[8];
-
  let extended=0;
 
  for(const tip of [8,12,16,20]){
@@ -409,55 +367,157 @@ hands.onResults(r=>{
   if(tipDist>pipDist*1.12)extended++;
  }
 
- const fist=extended<=1;
+ return {
+  extended,
+  fist:extended<=1,
+  open:extended>=3
+ };
+}
 
- if(fist){
-  prevX=null;
-  prevY=null;
-  status.textContent="CORE LOCKED";
- }else{
-  if(prevX!==null){
-   const dx=wrist.x-prevX;
-   const dy=wrist.y-prevY;
+// ROTATION CONTROL
 
-   if(Math.abs(dx)>.003)
-    targetY-=dx*1.5;
+function rotateFromHand(hand){
+ const wrist=hand[0];
 
-   if(Math.abs(dy)>.003)
-    targetX+=dy*1.5;
-  }
+ if(prevX!==null){
+  const dx=wrist.x-prevX;
+  const dy=wrist.y-prevY;
 
-  prevX=wrist.x;
-  prevY=wrist.y;
+  // Increased sensitivity, full direction control
+  if(Math.abs(dx)>.003)
+   targetY-=dx*1.5;
 
-  status.textContent="SINGLE HAND — FULL ROTATION";
+  if(Math.abs(dy)>.003)
+   targetX+=dy*1.5;
  }
 
- const pinch=Math.hypot(
-  thumb.x-index.x,
-  thumb.y-index.y
- );
+ prevX=wrist.x;
+ prevY=wrist.y;
+}
 
- const palmSize=Math.hypot(
-  wrist.x-hand[9].x,
-  wrist.y-hand[9].y
- );
+// BUTTON
 
- const normalized=pinch/Math.max(palmSize,.001);
+button.onclick=async()=>{
+ button.disabled=true;
+ status.textContent="INITIALIZING CAMERA";
 
- if(prevPinch!==null){
-  const delta=normalized-prevPinch;
+ try{
+  const hands=new Hands({
+   locateFile:f=>
+    "https://cdn.jsdelivr.net/npm/@mediapipe/hands/"+f
+  });
 
-  tzoom=Math.max(.5,Math.min(3,
-   tzoom+delta*1.2
-  ));
+  hands.setOptions({
+   maxNumHands:2,
+   modelComplexity:1,
+   minDetectionConfidence:.65,
+   minTrackingConfidence:.65
+  });
+
+  hands.onResults(r=>{
+   const h=r.multiHandLandmarks||[];
+
+   if(h.length===0){
+    prevX=null;
+    prevY=null;
+    prevPinch=null;
+    gestureLocked=false;
+    status.textContent="CORE STANDBY";
+    return;
+   }
+
+   // TWO HAND MODE
+   // Zoom is locked at its current level.
+   // Use the second detected hand to rotate.
+
+   if(h.length>=2){
+    prevPinch=null;
+
+    const rotationHand=h[1];
+    const state=getFingerState(rotationHand);
+
+    if(state.fist){
+     prevX=null;
+     prevY=null;
+     status.textContent="ROTATION PAUSED — ZOOM LOCKED";
+    }else{
+     rotateFromHand(rotationHand);
+     status.textContent="DUAL HAND — ROTATION ACTIVE / ZOOM LOCKED";
+    }
+
+    return;
+   }
+
+   // ONE HAND MODE
+
+   const hand=h[0];
+   const state=getFingerState(hand);
+
+   if(state.fist){
+    prevX=null;
+    prevY=null;
+    prevPinch=null;
+    status.textContent="CORE LOCKED";
+    return;
+   }
+
+   // OPEN HAND ROTATION
+
+   rotateFromHand(hand);
+   status.textContent="SINGLE HAND — ROTATION ACTIVE";
+
+   // ONE HAND PINCH ZOOM
+
+   const thumb=hand[4];
+   const index=hand[8];
+   const wrist=hand[0];
+   const palm=hand[9];
+
+   const pinch=Math.hypot(
+    thumb.x-index.x,
+    thumb.y-index.y
+   );
+
+   const palmSize=Math.hypot(
+    wrist.x-palm.x,
+    wrist.y-palm.y
+   );
+
+   const normalized=pinch/Math.max(palmSize,.001);
+
+   if(prevPinch!==null){
+    const delta=normalized-prevPinch;
+
+    tzoom=Math.max(.5,Math.min(3,
+     tzoom+delta*1.2
+    ));
+   }
+
+   prevPinch=normalized;
+  });
+
+  trackingCamera=new Camera(video,{
+   onFrame:async()=>{
+    await hands.send({image:video});
+   },
+   width:640,
+   height:480
+  });
+
+  await trackingCamera.start();
+
+  status.textContent="GESTURE CONTROL ONLINE";
+  button.textContent="GESTURE CONTROL ACTIVE";
+
+ }catch(error){
+  console.error(error);
+
+  status.textContent="CAMERA ERROR";
+  button.disabled=false;
+  button.textContent="RETRY GESTURE CONTROL";
  }
-
- prevPinch=normalized;
-});
-
-
-
+};
 </script>
 </body>
 </html>
+
